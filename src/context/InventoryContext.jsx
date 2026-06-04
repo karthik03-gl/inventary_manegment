@@ -1,4 +1,6 @@
 import React, { createContext, useState, useEffect, useContext } from 'react';
+import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "firebase/auth";
+import { app } from '../firebase';
 
 const InventoryContext = createContext();
 
@@ -123,57 +125,52 @@ export const InventoryProvider = ({ children }) => {
   // User Auth API Helpers
   const loginUser = async (email, password) => {
     try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password })
-      });
-      if (res.ok) {
-        const user = await res.json();
-        setCurrentUser(user);
-        showToast(`Welcome back, ${user.username}!`, 'success');
-        return true;
-      } else {
-        const err = await res.json();
-        showToast(err.detail || 'Invalid email credentials or password!', 'danger');
-        return false;
-      }
+      const auth = getAuth(app);
+      const userCredential = await signInWithEmailAndPassword(auth, email, password);
+      const user = userCredential.user;
+      
+      // We mock the role and username for now since Firebase Auth only stores email by default without extra setup
+      const userData = { username: user.email.split('@')[0], email: user.email, role: 'Administrator' };
+      setCurrentUser(userData);
+      showToast(`Welcome back, ${userData.username}!`, 'success');
+      return true;
     } catch (e) {
-      showToast('Network error connecting to backend!', 'danger');
+      console.error(e);
+      showToast(e.message || 'Invalid email credentials or password!', 'danger');
       return false;
     }
   };
 
   const registerUser = async (username, email, password, role) => {
     try {
-      const res = await fetch('/api/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, email, password, role })
-      });
-      if (res.ok) {
-        const user = await res.json();
-        setCurrentUser(user);
-        showToast(`Registration successful! Welcome, ${username}.`, 'success');
-        return true;
-      } else {
-        const err = await res.json();
-        showToast(err.detail || 'Registration failed!', 'warning');
-        return false;
-      }
+      const auth = getAuth(app);
+      const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+      const user = userCredential.user;
+      
+      const userData = { username, email: user.email, role };
+      setCurrentUser(userData);
+      showToast(`Registration successful! Welcome, ${username}.`, 'success');
+      return true;
     } catch (e) {
-      showToast('Network error connecting to backend!', 'danger');
+      console.error(e);
+      showToast(e.message || 'Registration failed!', 'warning');
       return false;
     }
   };
 
-  const logoutUser = () => {
-    setCurrentUser(null);
-    setProducts([]);
-    setCategories([]);
-    setSuppliers([]);
-    setTransactions([]);
-    showToast('Logged out of session.', 'info');
+  const logoutUser = async () => {
+    try {
+      const auth = getAuth(app);
+      await signOut(auth);
+      setCurrentUser(null);
+      setProducts([]);
+      setCategories([]);
+      setSuppliers([]);
+      setTransactions([]);
+      showToast('Logged out of session.', 'info');
+    } catch (e) {
+      showToast('Error logging out.', 'danger');
+    }
   };
 
   // Product CRUD
