@@ -1,47 +1,9 @@
 import React, { createContext, useState, useEffect, useContext } from 'react';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "firebase/auth";
-import { app } from '../firebase';
+import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, writeBatch } from "firebase/firestore";
+import { app, db } from '../firebase';
 
 const InventoryContext = createContext();
-
-// Seed initial data helper
-const initialCategories = [
-  { id: 'cat-1', name: 'Electronics', description: 'Computers, screens, peripherals and smart gadgets', code: 'ELEC' },
-  { id: 'cat-2', name: 'Office Supplies', description: 'Stationery, paper products, pens and packaging utilities', code: 'OFFS' },
-  { id: 'cat-3', name: 'Furniture', description: 'Desks, ergonomic chairs, file cabinets and lounge sets', code: 'FURN' },
-  { id: 'cat-4', name: 'Apparel', description: 'Company shirts, caps, jackets and promotional outerwear', code: 'APPR' },
-  { id: 'cat-5', name: 'Packaging', description: 'Cardboard boxes, shipping tape, bubble wrap and envelopes', code: 'PACK' },
-];
-
-const initialSuppliers = [
-  { id: 'sup-1', name: 'Tech Solutions Inc.', contact: 'John Doe', email: 'john@techsolutions.com', phone: '+1 (555) 0199', status: 'Active' },
-  { id: 'sup-2', name: 'Office Depot Ltd.', contact: 'Jane Smith', email: 'jane@officedepot.com', phone: '+1 (555) 0143', status: 'Active' },
-  { id: 'sup-3', name: 'Luxe Woods Co.', contact: 'Robert Johnson', email: 'robert@luxewoods.com', phone: '+1 (555) 0122', status: 'Active' },
-  { id: 'sup-4', name: 'Global Fabrics LLC', contact: 'Emily Davis', email: 'emily@globalfabrics.com', phone: '+1 (555) 0187', status: 'Active' },
-];
-
-const initialProducts = [
-  { id: 'prod-1', name: 'MacBook Pro 16"', sku: 'TECH-MBP16', category: 'Electronics', supplier: 'Tech Solutions Inc.', price: 2499.00, stock: 15, threshold: 5, description: 'Apple M3 Pro chip, 18GB Unified Memory, 512GB SSD storage.' },
-  { id: 'prod-2', name: 'Dell UltraSharp 27"', sku: 'TECH-DEL27', category: 'Electronics', supplier: 'Tech Solutions Inc.', price: 499.00, stock: 8, threshold: 10, description: '4K USB-C Hub Monitor with color calibration and IPS Black panel.' },
-  { id: 'prod-3', name: 'Ergonomic Office Chair', sku: 'FURN-ERGO', category: 'Furniture', supplier: 'Luxe Woods Co.', price: 349.00, stock: 4, threshold: 6, description: 'Full mesh back, adjustable armrests, lumbar support and seat depth.' },
-  { id: 'prod-4', name: 'Standing Desk (Motorized)', sku: 'FURN-STAND', category: 'Furniture', supplier: 'Luxe Woods Co.', price: 599.00, stock: 12, threshold: 3, description: 'Dual motor, digital controller with 3 height presets and anti-collision.' },
-  { id: 'prod-5', name: 'Premium Hardcover Notebook', sku: 'OFF-NOTE', category: 'Office Supplies', supplier: 'Office Depot Ltd.', price: 12.99, stock: 85, threshold: 20, description: 'Dotted pages, 120gsm ink-proof paper, expandable inner pocket.' },
-  { id: 'prod-6', name: 'Gel Ink Pens (Box of 12)', sku: 'OFF-PENS', category: 'Office Supplies', supplier: 'Office Depot Ltd.', price: 15.50, stock: 120, threshold: 15, description: 'Fine point 0.5mm black gel ink pens for smudge-free write flow.' },
-  { id: 'prod-7', name: 'Branded Cotton T-Shirt', sku: 'APP-TSHIRT', category: 'Apparel', supplier: 'Global Fabrics LLC', price: 25.00, stock: 0, threshold: 10, description: '100% organic cotton promotional crewneck shirt with embroidered chest logo.' },
-  { id: 'prod-8', name: 'Mailing Boxes (Pack of 50)', sku: 'PKG-BOX50', category: 'Packaging', supplier: 'Office Depot Ltd.', price: 45.00, stock: 30, threshold: 8, description: '12x9x6 inch recycled cardboard boxes for shipping small parcels.' },
-];
-
-const initialTransactions = [
-  { id: 't-1', productId: 'prod-1', productName: 'MacBook Pro 16"', sku: 'TECH-MBP16', type: 'Stock In', quantity: 10, date: '2026-05-25T10:30:00Z', reason: 'Initial procurement', notes: 'Supplier delivery' },
-  { id: 't-2', productId: 'prod-3', productName: 'Ergonomic Office Chair', sku: 'FURN-ERGO', type: 'Stock Out', quantity: 2, date: '2026-05-26T14:15:00Z', reason: 'Sale order', notes: 'Order #ORD-9821' },
-  { id: 't-3', productId: 'prod-7', productName: 'Branded Cotton T-Shirt', sku: 'APP-TSHIRT', type: 'Adjustment', quantity: -10, date: '2026-05-27T09:00:00Z', reason: 'Damaged goods write-off', notes: 'Water damage in warehouse section B' },
-  { id: 't-4', productId: 'prod-5', productName: 'Premium Hardcover Notebook', sku: 'OFF-NOTE', type: 'Stock In', quantity: 50, date: '2026-05-27T16:45:00Z', reason: 'Restock order', notes: 'Monthly office supply replenishment' },
-  { id: 't-5', productId: 'prod-2', productName: 'Dell UltraSharp 27"', sku: 'TECH-DEL27', type: 'Stock Out', quantity: 5, date: '2026-05-28T11:20:00Z', reason: 'Sale order', notes: 'Order #ORD-9844' }
-];
-
-const initialUsers = [
-  { username: 'Admin Apex', email: 'admin@apex.com', password: 'password', role: 'Administrator' },
-];
 
 export const formatCurrency = (value) => {
   return '₹' + Number(value).toLocaleString('en-IN', {
@@ -66,23 +28,45 @@ export const InventoryProvider = ({ children }) => {
     return saved || 'dark';
   });
 
-  // Fetch all collections from backend API
+  // Fetch all collections from Firestore
   const fetchData = async () => {
     try {
-      const prodRes = await fetch('/api/products');
-      if (prodRes.ok) setProducts(await prodRes.json());
+      const prodSnap = await getDocs(collection(db, 'products'));
+      setProducts(prodSnap.docs.map(d => ({ id: d.id, ...d.data() })));
 
-      const catRes = await fetch('/api/categories');
-      if (catRes.ok) setCategories(await catRes.json());
+      const catSnap = await getDocs(collection(db, 'categories'));
+      let catData = catSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+      
+      // Auto-seed categories if empty (specifically adding Electrical as requested)
+      if (catData.length === 0) {
+        const defaultCategories = [
+          { name: 'Electrical', description: 'Wires, switches, breakers, and electrical components', code: 'ELEC' },
+          { name: 'Electronics', description: 'Computers, screens, peripherals', code: 'ELCT' },
+          { name: 'Office Supplies', description: 'Stationery and pens', code: 'OFFS' },
+          { name: 'Furniture', description: 'Desks, chairs, cabinets', code: 'FURN' },
+          { name: 'Packaging', description: 'Boxes, tapes, wraps', code: 'PACK' },
+        ];
+        const batch = writeBatch(db);
+        for (const cat of defaultCategories) {
+          const newDocRef = doc(collection(db, 'categories'));
+          batch.set(newDocRef, cat);
+          catData.push({ id: newDocRef.id, ...cat });
+        }
+        await batch.commit();
+      }
+      setCategories(catData);
 
-      const supRes = await fetch('/api/suppliers');
-      if (supRes.ok) setSuppliers(await supRes.json());
+      const supSnap = await getDocs(collection(db, 'suppliers'));
+      setSuppliers(supSnap.docs.map(d => ({ id: d.id, ...d.data() })));
 
-      const transRes = await fetch('/api/transactions');
-      if (transRes.ok) setTransactions(await transRes.json());
+      const transSnap = await getDocs(collection(db, 'transactions'));
+      // Sort transactions by date descending
+      const transData = transSnap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => new Date(b.date) - new Date(a.date));
+      setTransactions(transData);
+
     } catch (err) {
-      console.error("Error fetching data from API:", err);
-      showToast("Backend connection error.", "danger");
+      console.error("Error fetching data from Firestore:", err);
+      showToast("Database connection error. Please ensure Firestore is enabled in Firebase Console.", "danger");
     }
   };
 
@@ -129,7 +113,6 @@ export const InventoryProvider = ({ children }) => {
       const userCredential = await signInWithEmailAndPassword(auth, email, password);
       const user = userCredential.user;
       
-      // We mock the role and username for now since Firebase Auth only stores email by default without extra setup
       const userData = { username: user.email.split('@')[0], email: user.email, role: 'Administrator' };
       setCurrentUser(userData);
       showToast(`Welcome back, ${userData.username}!`, 'success');
@@ -176,34 +159,29 @@ export const InventoryProvider = ({ children }) => {
   // Product CRUD
   const addProduct = async (product) => {
     try {
-      const res = await fetch('/api/products', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: product.name,
-          sku: product.sku,
-          category: product.category,
-          supplier: product.supplier,
-          price: parseFloat(product.price) || 0,
-          stock: parseInt(product.stock) || 0,
-          threshold: parseInt(product.threshold) || 0,
-          description: product.description || ''
-        })
-      });
-      if (res.ok) {
-        const newProduct = await res.json();
-        setProducts((prev) => [newProduct, ...prev]);
-        // Refresh transactions ledger
-        const transRes = await fetch('/api/transactions');
-        if (transRes.ok) setTransactions(await transRes.json());
-        showToast(`Product "${product.name}" created successfully!`, 'success');
-        return true;
-      } else {
-        const err = await res.json();
-        showToast(err.detail || 'Failed to create product!', 'danger');
-        return false;
+      const newProductData = {
+        name: product.name,
+        sku: product.sku,
+        category: product.category,
+        supplier: product.supplier,
+        price: parseFloat(product.price) || 0,
+        stock: parseInt(product.stock) || 0,
+        threshold: parseInt(product.threshold) || 0,
+        description: product.description || ''
+      };
+      
+      const docRef = await addDoc(collection(db, 'products'), newProductData);
+      const newProduct = { id: docRef.id, ...newProductData };
+      setProducts((prev) => [newProduct, ...prev]);
+
+      if (newProductData.stock > 0) {
+        await logTransaction(docRef.id, newProductData.name, newProductData.sku, 'Stock In', newProductData.stock, 'Initial setup', 'Product created with opening stock');
       }
+
+      showToast(`Product "${product.name}" created successfully!`, 'success');
+      return true;
     } catch (e) {
+      console.error(e);
       showToast('Network error: product creation failed.', 'danger');
       return false;
     }
@@ -211,34 +189,34 @@ export const InventoryProvider = ({ children }) => {
 
   const updateProduct = async (id, updatedFields) => {
     try {
-      const res = await fetch(`/api/products/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: updatedFields.name,
-          sku: updatedFields.sku,
-          category: updatedFields.category,
-          supplier: updatedFields.supplier,
-          price: parseFloat(updatedFields.price) || 0,
-          stock: parseInt(updatedFields.stock) || 0,
-          threshold: parseInt(updatedFields.threshold) || 0,
-          description: updatedFields.description || ''
-        })
-      });
-      if (res.ok) {
-        const updated = await res.json();
-        setProducts((prev) => prev.map((p) => (p.id === id ? updated : p)));
-        // Refresh transactions
-        const transRes = await fetch('/api/transactions');
-        if (transRes.ok) setTransactions(await transRes.json());
-        showToast(`Product "${updated.name}" updated!`, 'success');
-        return true;
-      } else {
-        const err = await res.json();
-        showToast(err.detail || 'Failed to update product!', 'danger');
-        return false;
+      const updateData = {
+        name: updatedFields.name,
+        sku: updatedFields.sku,
+        category: updatedFields.category,
+        supplier: updatedFields.supplier,
+        price: parseFloat(updatedFields.price) || 0,
+        stock: parseInt(updatedFields.stock) || 0,
+        threshold: parseInt(updatedFields.threshold) || 0,
+        description: updatedFields.description || ''
+      };
+
+      const productRef = doc(db, 'products', id);
+      await updateDoc(productRef, updateData);
+      
+      const currentProduct = products.find(p => p.id === id);
+      if (currentProduct) {
+        const difference = updateData.stock - currentProduct.stock;
+        if (difference !== 0) {
+           const transType = difference > 0 ? "Stock In" : "Stock Out";
+           await logTransaction(id, updateData.name, updateData.sku, transType, Math.abs(difference), "Manual record update", "Adjusted in product edit menu");
+        }
       }
+
+      setProducts((prev) => prev.map((p) => (p.id === id ? { id, ...updateData } : p)));
+      showToast(`Product "${updateData.name}" updated!`, 'success');
+      return true;
     } catch (e) {
+      console.error(e);
       showToast('Network error: product update failed.', 'danger');
       return false;
     }
@@ -248,25 +226,35 @@ export const InventoryProvider = ({ children }) => {
     const product = products.find((p) => p.id === id);
     if (!product) return false;
     try {
-      const res = await fetch(`/api/products/${id}`, {
-        method: 'DELETE'
-      });
-      if (res.ok) {
-        setProducts((prev) => prev.filter((p) => p.id !== id));
-        // Refresh transactions
-        const transRes = await fetch('/api/transactions');
-        if (transRes.ok) setTransactions(await transRes.json());
-        showToast(`Product "${product.name}" deleted`, 'warning');
-        return true;
-      } else {
-        const err = await res.json();
-        showToast(err.detail || 'Failed to delete product!', 'danger');
-        return false;
-      }
+      await deleteDoc(doc(db, 'products', id));
+      setProducts((prev) => prev.filter((p) => p.id !== id));
+      
+      const asset_valuation = formatCurrency(product.price * product.stock);
+      await logTransaction("deleted", product.name, product.sku, "Adjustment", -product.stock, "Product deleted from database", `Asset value deleted: ${asset_valuation}`);
+
+      showToast(`Product "${product.name}" deleted`, 'warning');
+      return true;
     } catch (e) {
+      console.error(e);
       showToast('Network error: product deletion failed.', 'danger');
       return false;
     }
+  };
+
+  // Stock Control Log Helper
+  const logTransaction = async (productId, productName, sku, type, quantity, reason, notes) => {
+    const transData = {
+      productId,
+      productName,
+      sku,
+      type,
+      quantity,
+      date: new Date().toISOString(),
+      reason,
+      notes: notes || ""
+    };
+    const docRef = await addDoc(collection(db, 'transactions'), transData);
+    setTransactions(prev => [{ id: docRef.id, ...transData }, ...prev].sort((a, b) => new Date(b.date) - new Date(a.date)));
   };
 
   // Stock Control Log
@@ -280,38 +268,36 @@ export const InventoryProvider = ({ children }) => {
       return false;
     }
 
-    try {
-      const res = await fetch(`/api/products/${productId}/adjust`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          amount: finalAmount,
-          type,
-          reason,
-          notes
-        })
-      });
-      if (res.ok) {
-        const updated = await res.json();
-        setProducts((prev) => prev.map((p) => (p.id === productId ? updated : p)));
-        // Refresh transactions
-        const transRes = await fetch('/api/transactions');
-        if (transRes.ok) setTransactions(await transRes.json());
-
-        if (updated.stock <= updated.threshold && updated.stock > 0) {
-          showToast(`Warning: "${updated.name}" is now low in stock (${updated.stock} units remaining)`, 'warning');
-        } else if (updated.stock === 0) {
-          showToast(`Alert: "${updated.name}" is out of stock!`, 'danger');
-        } else {
-          showToast(`Stock updated for "${updated.name}"`, 'success');
-        }
-        return true;
-      } else {
-        const err = await res.json();
-        showToast(err.detail || 'Failed to adjust stock!', 'danger');
-        return false;
+    let nextStock = product.stock;
+    if (type === "Stock In") {
+      nextStock += finalAmount;
+    } else if (type === "Stock Out") {
+      if (nextStock < finalAmount) {
+         showToast(`Insufficient stock! Currently available: ${nextStock}`, 'danger');
+         return false;
       }
+      nextStock -= finalAmount;
+    } else {
+      nextStock = Math.max(0, nextStock + finalAmount);
+      finalAmount = Math.abs(finalAmount);
+    }
+
+    try {
+      await updateDoc(doc(db, 'products', productId), { stock: nextStock });
+      
+      setProducts((prev) => prev.map((p) => (p.id === productId ? { ...p, stock: nextStock } : p)));
+      await logTransaction(productId, product.name, product.sku, type, finalAmount, reason, notes);
+
+      if (nextStock <= product.threshold && nextStock > 0) {
+        showToast(`Warning: "${product.name}" is now low in stock (${nextStock} units remaining)`, 'warning');
+      } else if (nextStock === 0) {
+        showToast(`Alert: "${product.name}" is out of stock!`, 'danger');
+      } else {
+        showToast(`Stock updated for "${product.name}"`, 'success');
+      }
+      return true;
     } catch (e) {
+      console.error(e);
       showToast('Network error: stock adjustment failed.', 'danger');
       return false;
     }
@@ -320,26 +306,19 @@ export const InventoryProvider = ({ children }) => {
   // Categories CRUD
   const addCategory = async (cat) => {
     try {
-      const res = await fetch('/api/categories', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: cat.name,
-          description: cat.description,
-          code: cat.code
-        })
-      });
-      if (res.ok) {
-        const newCat = await res.json();
-        setCategories((prev) => [...prev, newCat]);
-        showToast(`Category "${cat.name}" added`, 'success');
-        return true;
-      } else {
-        const err = await res.json();
-        showToast(err.detail || 'Failed to add category!', 'warning');
+      if (categories.find(c => c.name.toLowerCase() === cat.name.toLowerCase())) {
+        showToast(`Category '${cat.name}' already exists!`, 'warning');
         return false;
       }
+      const code = cat.code ? cat.code.toUpperCase() : cat.name.substring(0, 4).toUpperCase();
+      const catData = { name: cat.name, description: cat.description, code };
+      
+      const docRef = await addDoc(collection(db, 'categories'), catData);
+      setCategories((prev) => [...prev, { id: docRef.id, ...catData }]);
+      showToast(`Category "${cat.name}" added`, 'success');
+      return true;
     } catch (e) {
+      console.error(e);
       showToast('Network error: category creation failed.', 'danger');
       return false;
     }
@@ -348,21 +327,19 @@ export const InventoryProvider = ({ children }) => {
   const deleteCategory = async (id) => {
     const cat = categories.find((c) => c.id === id);
     if (!cat) return false;
+    
+    if (products.find(p => p.category.toLowerCase() === cat.name.toLowerCase())) {
+      showToast(`Cannot delete category '${cat.name}'. It is currently assigned to active products!`, 'danger');
+      return false;
+    }
 
     try {
-      const res = await fetch(`/api/categories/${id}`, {
-        method: 'DELETE'
-      });
-      if (res.ok) {
-        setCategories((prev) => prev.filter((c) => c.id !== id));
-        showToast(`Category "${cat.name}" removed`, 'warning');
-        return true;
-      } else {
-        const err = await res.json();
-        showToast(err.detail || 'Failed to delete category!', 'danger');
-        return false;
-      }
+      await deleteDoc(doc(db, 'categories', id));
+      setCategories((prev) => prev.filter((c) => c.id !== id));
+      showToast(`Category "${cat.name}" removed`, 'warning');
+      return true;
     } catch (e) {
+      console.error(e);
       showToast('Network error: category deletion failed.', 'danger');
       return false;
     }
@@ -371,27 +348,17 @@ export const InventoryProvider = ({ children }) => {
   // Suppliers CRUD
   const addSupplier = async (sup) => {
     try {
-      const res = await fetch('/api/suppliers', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: sup.name,
-          contact: sup.contact,
-          email: sup.email,
-          phone: sup.phone
-        })
-      });
-      if (res.ok) {
-        const newSup = await res.json();
-        setSuppliers((prev) => [...prev, newSup]);
-        showToast(`Supplier "${sup.name}" added successfully!`, 'success');
-        return true;
-      } else {
-        const err = await res.json();
-        showToast(err.detail || 'Failed to add supplier!', 'warning');
+      if (suppliers.find(s => s.name.toLowerCase() === sup.name.toLowerCase())) {
+        showToast(`Supplier '${sup.name}' is already registered!`, 'warning');
         return false;
       }
+      const supData = { name: sup.name, contact: sup.contact, email: sup.email, phone: sup.phone, status: 'Active' };
+      const docRef = await addDoc(collection(db, 'suppliers'), supData);
+      setSuppliers((prev) => [...prev, { id: docRef.id, ...supData }]);
+      showToast(`Supplier "${sup.name}" added successfully!`, 'success');
+      return true;
     } catch (e) {
+      console.error(e);
       showToast('Network error: supplier creation failed.', 'danger');
       return false;
     }
@@ -399,28 +366,13 @@ export const InventoryProvider = ({ children }) => {
 
   const updateSupplier = async (id, fields) => {
     try {
-      const res = await fetch(`/api/suppliers/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: fields.name,
-          contact: fields.contact,
-          email: fields.email,
-          phone: fields.phone,
-          status: fields.status
-        })
-      });
-      if (res.ok) {
-        const updated = await res.json();
-        setSuppliers((prev) => prev.map((s) => (s.id === id ? updated : s)));
-        showToast('Supplier records updated', 'success');
-        return true;
-      } else {
-        const err = await res.json();
-        showToast(err.detail || 'Failed to update supplier!', 'danger');
-        return false;
-      }
+      const supData = { name: fields.name, contact: fields.contact, email: fields.email, phone: fields.phone, status: fields.status };
+      await updateDoc(doc(db, 'suppliers', id), supData);
+      setSuppliers((prev) => prev.map((s) => (s.id === id ? { id, ...supData } : s)));
+      showToast('Supplier records updated', 'success');
+      return true;
     } catch (e) {
+      console.error(e);
       showToast('Network error: supplier update failed.', 'danger');
       return false;
     }
@@ -429,42 +381,26 @@ export const InventoryProvider = ({ children }) => {
   const deleteSupplier = async (id) => {
     const sup = suppliers.find((s) => s.id === id);
     if (!sup) return false;
+    
+    if (products.find(p => p.supplier.toLowerCase() === sup.name.toLowerCase())) {
+      showToast(`Cannot delete supplier '${sup.name}'. Active products are sourced from them!`, 'danger');
+      return false;
+    }
 
     try {
-      const res = await fetch(`/api/suppliers/${id}`, {
-        method: 'DELETE'
-      });
-      if (res.ok) {
-        setSuppliers((prev) => prev.filter((s) => s.id !== id));
-        showToast(`Supplier "${sup.name}" removed`, 'warning');
-        return true;
-      } else {
-        const err = await res.json();
-        showToast(err.detail || 'Failed to delete supplier!', 'danger');
-        return false;
-      }
+      await deleteDoc(doc(db, 'suppliers', id));
+      setSuppliers((prev) => prev.filter((s) => s.id !== id));
+      showToast(`Supplier "${sup.name}" removed`, 'warning');
+      return true;
     } catch (e) {
+      console.error(e);
       showToast('Network error: supplier deletion failed.', 'danger');
       return false;
     }
   };
 
-  // Reset database helper
   const resetDatabase = async () => {
-    try {
-      const res = await fetch('/api/reset', {
-        method: 'POST'
-      });
-      if (res.ok) {
-        await fetchData();
-        showToast('Database reset to defaults successfully', 'success');
-      } else {
-        const err = await res.json();
-        showToast(err.detail || 'Reset failed!', 'danger');
-      }
-    } catch (e) {
-      showToast('Network error resetting database!', 'danger');
-    }
+    showToast('Database reset via UI is disabled in Firebase mode. Manage via Firebase Console.', 'warning');
   };
 
   return (

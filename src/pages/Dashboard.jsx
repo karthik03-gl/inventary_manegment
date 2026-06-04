@@ -116,6 +116,13 @@ export default function Dashboard({ setActivePage }) {
     }
   };
 
+  const topValueProducts = React.useMemo(() => {
+    return [...products]
+      .map(p => ({ name: p.name, value: p.price * p.stock }))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 5);
+  }, [products]);
+
   const getRecentLogs = () => {
     return transactions.slice(0, 5);
   };
@@ -260,6 +267,42 @@ export default function Dashboard({ setActivePage }) {
                 <span style={{ color: 'var(--text-secondary)' }}>{item.name}</span>
               </div>
             ))}
+          </div>
+        </div>
+
+        {/* New Widget: Top 5 Valued Products */}
+        <div className="glass-card" style={{ minHeight: '380px' }}>
+          <div className="chart-header">
+            <h3 className="chart-title">Top 5 Asset Contributors</h3>
+            <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Highest value in stock</span>
+          </div>
+          <div style={{ width: '100%', height: '300px' }}>
+            {topValueProducts.length === 0 ? (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-muted)', fontSize: '13px' }}>
+                No active stock values.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={topValueProducts} layout="vertical" margin={{ top: 10, right: 30, left: 10, bottom: 0 }}>
+                  <XAxis type="number" hide />
+                  <YAxis dataKey="name" type="category" width={120} stroke="var(--text-muted)" fontSize={10} tickLine={false} axisLine={false} />
+                  <Tooltip 
+                    formatter={(value) => [`₹${value.toLocaleString('en-IN')}`, 'Total Value']}
+                    contentStyle={{ 
+                      background: 'var(--bg-secondary)', 
+                      borderColor: 'var(--border-color)',
+                      color: 'var(--text-primary)',
+                      borderRadius: 'var(--radius-md)'
+                    }} 
+                  />
+                  <Bar dataKey="value" fill="var(--primary)" radius={[0, 4, 4, 0]}>
+                    {topValueProducts.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </div>
       </div>
